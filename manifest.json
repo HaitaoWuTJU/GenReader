@@ -1,0 +1,21 @@
+{
+    "manifest_version": 3,
+    "name": "GenReader",
+    "version": "1.0",
+    "description": "选中文字显示AI工具栏，侧边栏AI对话，支持自定义OpenAI格式API。",
+    "permissions": [
+      "storage",
+      "unlimitedStorage",
+      "activeTab"
+    ],
+    "host_permissions": [
+        "<all_urls>"
+    ],
+    "options_page": "options.html",
+    "content_scripts": [
+      {
+        "matches": ["<all_urls>"],
+        "js": ["marked.min.js", "content.js"], 
+        "run_at": "document_end"
+      }
+ 
