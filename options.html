@@ -57,4 +57,75 @@
       outline: none;
     }
 
-    /* 输�
+    /* 输入框聚焦效果 */
+    input:focus {
+      border-color: #0077fa;
+      box-shadow: 0 0 0 3px rgba(0, 119, 250, 0.1);
+    }
+
+    /* 4. 按钮样式 */
+    button {
+      background: #0077fa;
+      color: white;
+      border: none;
+      padding: 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      width: 100%;
+      font-size: 16px;
+      font-weight: 500;
+      transition: background 0.2s;
+      margin-top: 10px;
+    }
+
+    button:hover {
+      background: #005bb5;
+    }
+    
+    button:active {
+      transform: scale(0.98); /* 点击时的微缩效果 */
+    }
+
+    /* 5. 状态提示 */
+    .status {
+      margin-top: 15px;
+      color: #52c41a;
+      background: #f6ffed;
+      border: 1px solid #b7eb8f;
+      padding: 8px;
+      border-radius: 4px;
+      text-align: center;
+      font-size: 14px;
+      display: none; /* JS控制显示 */
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 添加了一个包裹容器 div.container -->
+  <div class="container">
+    <h2>AI 助手设置</h2>
+    
+    <div class="group">
+      <label for="apiUrl">API Base URL <span style="font-weight:normal; color:#999; font-size:12px">(选填)</span></label>
+      <input type="text" id="apiUrl" placeholder="默认: https://api.openai.com/v1">
+    </div>
+
+    <div class="group">
+      <label for="apiKey">API Key</label>
+      <input type="password" id="apiKey" placeholder="sk-...">
+    </div>
+
+    <div class="group">
+      <label for="modelName">Model Name</label>
+      <input type="text" id="modelName" placeholder="例如: gemini-3-flash-preview, gemini-3-pro-preview">
+    </div>
+
+    <button id="saveBtn">保存配置</button>
+    
+    <div id="status" class="status">✅ 配置已保存</div>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>

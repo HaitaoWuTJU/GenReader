@@ -1,4 +1,5 @@
 # GenReader
+[中文文档](README_zh.md)
 
 **GenReader** is a Chrome Extension that integrates AI capabilities directly into your browser to help you read, analyze, and understand web content effortlessly.
 ![GenReader Demo](docs/demo.png)

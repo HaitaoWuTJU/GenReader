@@ -920,4 +920,319 @@ shadow.getElementById('btn-translate').addEventListener('click', async () => {
 //         typewriter.append(chunk); // 把数据喂给打字机
 //       },
 //       () => {
-//         typewriter.done(); // 
+//         typewriter.done(); // 告诉打字机：水管没水了，排空缓冲区就行
+        
+//         // 修正：上面的 saveHistory 有个小问题，因为打字机是异步的
+//         // 我们重新覆盖一下历史记录的逻辑
+//         // 其实 createTypewriter 内部很难传出 fullText，
+//         // 我们在这里直接更新历史记录比较安全，虽然此时屏幕上可能字还没打完，但不影响存储
+//         chatHistory.push({ role: "assistant", content: fullResponseText });
+//         saveHistory();
+//       }
+//     );
+//   }
+async function handleChat() {
+    const text = chatInput.value.trim();
+    
+    // 只有既没有文字也没有图片时才拦截
+    if (!text && !currentImageBase64) return;
+  
+    // --- 1. 构造用户消息对象 ---
+    let userMsgObj;
+    
+    if (currentImageBase64) {
+      // 多模态消息结构
+      userMsgObj = {
+        role: "user",
+        content: [
+          { type: "text", text: text },
+          { type: "image_url", image_url: { url: currentImageBase64 } }
+        ]
+      };
+    } else {
+      // 纯文本结构
+      userMsgObj = {
+        role: "user",
+        content: text
+      };
+    }
+  
+    // --- 2. 界面上屏 ---
+    // 创建气泡 div
+    const userDiv = document.createElement('div');
+    userDiv.className = 'message user';
+    
+    // 手动渲染内容进气泡
+    if (currentImageBase64) {
+      // 先显示文字
+      if(text) userDiv.innerHTML += `<div>${text}</div>`;
+      // 再显示图片
+      const img = document.createElement('img');
+      img.src = currentImageBase64;
+      img.className = 'chat-image';
+      userDiv.appendChild(img);
+    } else {
+      userDiv.textContent = text;
+    }
+    
+    chatContainer.appendChild(userDiv);
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+  
+    // --- 3. 清理输入状态 ---
+    chatInput.value = '';
+    chatInput.style.height = '38px'; // 重置高度
+    if (currentImageBase64) {
+      currentImageBase64 = null;
+      previewArea.style.display = 'none';
+      imgInput.value = '';
+    }
+  
+    // --- 4. 存入历史并发送 ---
+    chatHistory.push(userMsgObj);
+    saveHistory(); // 注意：Base64 会占用较多存储空间，建议在该场景下提醒用户或限制历史长度
+  
+    // 创建 AI 回复容器
+    const aiMsgDiv = addMessage('', 'ai');
+    
+    // 重置流式状态
+    window.currentStreamDone = false;
+    const typewriter = createTypewriter(aiMsgDiv, () => {
+        // 结束回调
+    });
+    
+    let fullResponseText = "";
+  
+    streamAI(chatHistory, 
+      (chunk) => {
+        fullResponseText += chunk;
+        typewriter.append(chunk);
+      },
+      () => {
+        typewriter.done();
+        chatHistory.push({ role: "assistant", content: fullResponseText });
+        saveHistory();
+      }
+    );
+  }
+
+// --- 5. 侧边栏拖拽调整宽度逻辑 ---
+const resizer = sidebar.querySelector('#resize-handle');
+let isResizing = false;
+
+// 1. 鼠标按下：开始拖拽
+resizer.addEventListener('mousedown', (e) => {
+  isResizing = true;
+  resizer.classList.add('resizing'); // 保持高亮
+  document.body.classList.add('resizing-cursor'); // 强制光标样式
+  e.preventDefault(); // 防止文字选中
+});
+
+// 2. 鼠标移动：计算新宽度 (绑定在 document 上，防止鼠标移出侧边栏失效)
+document.addEventListener('mousemove', (e) => {
+  if (!isResizing) return;
+
+  // 计算新宽度 = 浏览器窗口总宽度 - 鼠标当前的 X 坐标
+  const newWidth = document.body.clientWidth - e.clientX;
+
+  // 设置最小和最大宽度限制
+  if (newWidth > 300 && newWidth < document.body.clientWidth * 0.8) {
+    sidebar.style.width = `${newWidth}px`;
+  }
+});
+
+// 3. 鼠标松开：停止拖拽
+document.addEventListener('mouseup', () => {
+  if (isResizing) {
+    isResizing = false;
+    resizer.classList.remove('resizing');
+    document.body.classList.remove('resizing-cursor');
+  }
+});
+
+
+
+
+
+
+let currentHoveredImg = null; // 当前正在悬停的图片元素
+let hideBtnTimer = null;      // 用于防抖的定时器
+
+// 1. 辅助函数：将图片转为 Base64
+// 这一点非常重要，因为很多网页图片有防盗链或需要Cookie，
+// 直接把 url 发给 AI 可能无法读取，转成 Base64 最稳妥。
+function convertImgToBase64(imgElement) {
+    return new Promise((resolve, reject) => {
+      const src = imgElement.src;
+  
+      // 1. 如果是 Base64 原生图片，直接返回
+      if (src.startsWith('data:image')) {
+        resolve(src);
+        return;
+      }
+  
+      // 2. 发送消息给 background.js 请求下载并转换
+      try {
+        chrome.runtime.sendMessage({ 
+          action: 'fetch_image_blob', 
+          url: src 
+        }, (response) => {
+          // 检查 Chrome 运行时错误 (例如后台脚本未运行)
+          if (chrome.runtime.lastError) {
+              console.warn("Background communication error:", chrome.runtime.lastError);
+              // 降级：如果后台挂了，试着直接返回链接（虽然可能读不到像素，但至少不崩）
+              resolve(src); 
+              return;
+          }
+  
+          if (response && response.success) {
+            resolve(response.data); // 成功拿到 Base64
+          } else {
+            console.error("图片转换失败:", response ? response.error : "Unknown error");
+            // 失败降级：返回原始链接，碰碰运气看 AI 能不能直接读 URL
+            resolve(src);
+          }
+        });
+      } catch (e) {
+         // 极少数情况下的容错
+         resolve(src);
+      }
+    });
+  }
+
+// 2. 监听页面的 mouseover 事件 (事件委托)
+document.addEventListener('mouseover', (e) => {
+    const target = e.target;
+    
+    // 检查是否是图片
+    if (target.tagName === 'IMG') {
+        // 过滤掉太小的图标、头像等 (例如小于 100x100)
+        const rect = target.getBoundingClientRect();
+        if (rect.width < 100 || rect.height < 100) return;
+
+        // 清除隐藏定时器
+        if (hideBtnTimer) clearTimeout(hideBtnTimer);
+
+        currentHoveredImg = target;
+
+        // 计算按钮位置 (显示在图片右上角)
+        const scrollX = window.scrollX;
+        const scrollY = window.scrollY;
+        
+        // 按钮显示在图片右上角内侧
+        imgBtn.style.left = `${rect.right + scrollX - 110}px`; 
+        imgBtn.style.top = `${rect.top + scrollY + 10}px`;
+        imgBtn.style.display = 'flex';
+    }
+});
+
+// 3. 监听页面的 mouseout 事件
+document.addEventListener('mouseout', (e) => {
+    // 如果离开的是图片
+    if (e.target.tagName === 'IMG') {
+        // 延迟隐藏，给用户时间把鼠标移动到按钮上
+        hideBtnTimer = setTimeout(() => {
+            // 检查鼠标是否在按钮上 (利用 Shadow DOM 的结构)
+            // 这里简单处理：直接隐藏，因为如果鼠标进了 Shadow DOM，
+            // 外部的 mouseout 已经触发完毕。我们需要在 Shadow DOM 内部也做处理。
+            imgBtn.style.display = 'none';
+            currentHoveredImg = null;
+        }, 300);
+    }
+});
+
+// 4. 防止鼠标移动到按钮上时按钮消失
+imgBtn.addEventListener('mouseenter', () => {
+    if (hideBtnTimer) clearTimeout(hideBtnTimer);
+});
+
+imgBtn.addEventListener('mouseleave', () => {
+    hideBtnTimer = setTimeout(() => {
+        imgBtn.style.display = 'none';
+        currentHoveredImg = null;
+    }, 300);
+});
+
+// 5. 点击“解释图片”按钮
+imgBtn.addEventListener('click', async (e) => {
+    e.stopPropagation(); // 防止触发图片链接跳转
+    if (!currentHoveredImg) return;
+
+    // 隐藏按钮
+    imgBtn.style.display = 'none';
+
+    // 1. 打开侧边栏
+    sidebar.classList.add('open');
+    
+    // 2. 显示加载提示
+    addMessage('正在解析图片...', 'user');
+
+    try {
+        // 3. 获取 Base64
+        const base64Data = await convertImgToBase64(currentHoveredImg);
+        
+        // 4. 构造 Prompt
+        const prompt = "请详细分析这张图片的内容。";
+
+        // 5. 存入历史 (符合 Vision API 格式)
+        const messageObj = {
+            role: "user",
+            content: [
+                { type: "text", text: prompt },
+                { type: "image_url", image_url: { url: base64Data } }
+            ]
+        };
+        
+        chatHistory.push(messageObj);
+        saveHistory();
+
+        // 6. 界面上显示图片预览
+        const imgPreview = document.createElement('img');
+        imgPreview.src = base64Data;
+        imgPreview.style.maxWidth = '100%';
+        imgPreview.style.borderRadius = '8px';
+        imgPreview.style.marginTop = '10px';
+        // 找到刚才添加的 '正在获取图片...' 消息，替换内容或者追加
+        // 这里简单起见，我们追加一个新的 AI 思考气泡
+        
+        // 创建 AI 回复容器
+        const aiMsgDiv = addMessage('', 'ai');
+        
+        // 在 AI 回复上方插入用户的图片预览 (视觉上模拟用户发的图)
+        // 也可以直接插到 chatContainer 最后
+        const userImgDiv = document.createElement('div');
+        userImgDiv.className = 'message user';
+        userImgDiv.style.background = 'transparent';
+        userImgDiv.style.padding = '0';
+        userImgDiv.style.boxShadow = 'none';
+        userImgDiv.appendChild(imgPreview);
+        // 将图片插在 AI 回复之前
+        chatContainer.insertBefore(userImgDiv, aiMsgDiv);
+        
+        // 滚动到底部
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+        // 7. 发送请求
+        window.currentStreamDone = false;
+        const typewriter = createTypewriter(aiMsgDiv, () => {
+             // 结束回调
+        });
+        
+        let fullResponseText = "";
+
+        streamAI(chatHistory, 
+            (chunk) => {
+                fullResponseText += chunk;
+                typewriter.append(chunk);
+            },
+            () => {
+                typewriter.done();
+                chatHistory.push({ role: "assistant", content: fullResponseText });
+                saveHistory();
+            }
+        );
+
+    } catch (err) {
+        console.error(err);
+        addMessage(`图片读取失败: ${err.message}`, 'ai');
+    }
+});
